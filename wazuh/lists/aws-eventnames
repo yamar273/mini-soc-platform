@@ -1,0 +1,3 @@
+# Placeholder list for AWS event names used by default Wazuh rules.
+# Add one event name per line, e.g.:
+# ConsoleLogin

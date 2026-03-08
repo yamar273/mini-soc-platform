@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+LOG_PATH = "/var/ossec/logs/integrations.log"
+ENRICHMENT_OUTPUT = "/var/ossec/logs/alerts/misp_enrichment.json"
+
+
+def log(message: str) -> None:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with open(LOG_PATH, "a", encoding="utf-8") as handle:
+        handle.write(f"{timestamp} misp-enrich: {message}\n")
+
+
+def nested_get(data, keys):
+    node = data
+    for key in keys:
+        if not isinstance(node, dict) or key not in node:
+            return ""
+        node = node[key]
+    return node
+
+
+def collect_indicators(alert):
+    data = alert.get("data", {})
+    indicators = [
+        alert.get("srcip", ""),
+        alert.get("dstip", ""),
+        data.get("src_ip", ""),
+        data.get("dest_ip", ""),
+        nested_get(data, ["http", "hostname"]),
+        nested_get(data, ["http", "url"]),
+        nested_get(data, ["fileinfo", "sha256"]),
+        nested_get(data, ["fileinfo", "md5"]),
+    ]
+    clean = []
+    for value in indicators:
+        text = str(value).strip()
+        if text and text not in clean:
+            clean.append(text)
+    return clean
+
+
+def misp_search(base_url: str, api_key: str, value: str):
+    payload = {
+        "returnFormat": "json",
+        "value": value,
+        "limit": 5,
+    }
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/attributes/restSearch",
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": api_key,
+        },
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def write_enrichment(enrichment):
+    with open(ENRICHMENT_OUTPUT, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(enrichment) + "\n")
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        log("missing alert payload argument")
+        return 1
+
+    alert_file = sys.argv[1]
+    api_key = sys.argv[2] if len(sys.argv) > 2 else os.getenv("MISP_API_KEY", "")
+    hook_url = sys.argv[3] if len(sys.argv) > 3 else os.getenv("MISP_URL", "http://misp")
+
+    if not api_key or api_key.startswith("CHANGE_"):
+        log("MISP API key not set; skipping enrichment")
+        return 0
+
+    try:
+        with open(alert_file, "r", encoding="utf-8") as handle:
+            alert = json.load(handle)
+    except Exception as exc:
+        log(f"failed to read alert file {alert_file}: {exc}")
+        return 1
+
+    indicators = collect_indicators(alert)
+    if not indicators:
+        return 0
+
+    for indicator in indicators:
+        try:
+            result = misp_search(hook_url, api_key, indicator)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="ignore")
+            log(f"MISP API HTTP error for {indicator}: status={exc.code} body={body}")
+            continue
+        except Exception as exc:
+            log(f"MISP API request failed for {indicator}: {exc}")
+            continue
+
+        attributes = result.get("response", {}).get("Attribute", [])
+        if not attributes:
+            continue
+
+        enrichment = {
+            "@timestamp": datetime.now(timezone.utc).isoformat(),
+            "wazuh_alert_id": alert.get("id", ""),
+            "rule_id": alert.get("rule", {}).get("id", ""),
+            "indicator": indicator,
+            "matches": len(attributes),
+            "first_match": {
+                "event_id": attributes[0].get("event_id"),
+                "category": attributes[0].get("category"),
+                "type": attributes[0].get("type"),
+                "to_ids": attributes[0].get("to_ids"),
+            },
+        }
+        write_enrichment(enrichment)
+        log(f"indicator matched MISP IOC: {indicator} matches={len(attributes)}")
+        break
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

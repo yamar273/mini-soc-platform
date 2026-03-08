@@ -1,0 +1,200 @@
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.16
+    container_name: soc-elasticsearch
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      cluster.name: mini-soc
+      node.name: soc-es01
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+      - ./elk/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+    ports:
+      - "9200:9200"
+    networks:
+      - soc-net
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:7.17.16
+    container_name: soc-logstash
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+    environment:
+      LS_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - ./elk/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+      - wazuh_logs:/var/ossec/logs:ro
+      - suricata_logs:/var/log/suricata:ro
+    ports:
+      - "5044:5044"
+    networks:
+      - soc-net
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.16
+    container_name: soc-kibana
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+    volumes:
+      - ./elk/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+    ports:
+      - "5601:5601"
+    networks:
+      - soc-net
+
+  wazuh-manager:
+    image: wazuh/wazuh-manager:4.7.5
+    container_name: soc-wazuh-manager
+    restart: unless-stopped
+    depends_on:
+      - logstash
+      - thehive
+      - misp
+    ports:
+      - "1514:1514/udp"
+      - "1515:1515"
+      - "55000:55000"
+    environment:
+      WAZUH_CLUSTER_DISABLED: "true"
+    volumes:
+      - ./wazuh/wazuh-manager.conf:/var/ossec/etc/ossec.conf
+      - ./wazuh/agent.conf:/var/ossec/etc/shared/agent.conf
+      - ./wazuh/rules/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
+      - ./wazuh/decoders/local_decoder.xml:/var/ossec/etc/decoders/local_decoder.xml
+      - ./wazuh/lists/aws-eventnames:/var/ossec/etc/lists/amazon/aws-eventnames
+      - ./wazuh/lists/audit-keys:/var/ossec/etc/lists/audit-keys
+      - ./wazuh/integrations/custom-thehive:/var/ossec/integrations/custom-thehive
+      - ./wazuh/integrations/misp-enrich:/var/ossec/integrations/misp-enrich
+      - wazuh_logs:/var/ossec/logs
+      - suricata_logs:/var/log/suricata:ro
+    command: >
+      /bin/bash -c "mkdir -p /var/ossec/logs/alerts /var/ossec/logs/archives && chmod +x /var/ossec/integrations/custom-thehive /var/ossec/integrations/misp-enrich && /init"
+    networks:
+      - soc-net
+
+  suricata:
+    image: jasonish/suricata:7.0
+    container_name: soc-suricata
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_NICE
+    volumes:
+      - ./suricata/suricata.yaml:/etc/suricata/suricata.yaml:ro
+      - ./suricata/rules:/var/lib/suricata/rules:ro
+      - suricata_logs:/var/log/suricata
+    command:
+      - -c
+      - /etc/suricata/suricata.yaml
+      - -i
+      - ${SURICATA_INTERFACE:-eth0}
+
+  thehive:
+    image: thehiveproject/thehive4:4.1.24-1
+    container_name: soc-thehive
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+      - cortex
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./thehive/application.conf:/etc/thehive/application.conf:ro
+      - thehive_data:/opt/thp/thehive/data
+    networks:
+      - soc-net
+
+  cortex:
+    image: thehiveproject/cortex:3.1.7-1
+    container_name: soc-cortex
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+    ports:
+      - "9001:9001"
+    volumes:
+      - ./cortex/application.conf:/etc/cortex/application.conf:ro
+      - cortex_jobs:/tmp/cortex-jobs
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - soc-net
+
+  misp:
+    image: ghcr.io/misp/misp-docker/misp-core:latest
+    container_name: soc-misp
+    restart: unless-stopped
+    depends_on:
+      - misp-db
+      - misp-redis
+    environment:
+      BASE_URL: ${MISP_BASE_URL:-http://localhost:8080}
+      DB_HOST: misp-db
+      DB_PORT: 3306
+      DB_NAME: misp
+      DB_USER: misp
+      DB_PASSWORD: ${MISP_DB_PASSWORD:-misp_strong_password}
+      REDIS_FQDN: misp-redis
+      DISABLE_SSL_REDIRECT: "true"
+      WORKERS: 2
+    volumes:
+      - ./misp/config.php:/var/www/MISP/app/Config/config.php
+    ports:
+      - "8080:80"
+    networks:
+      - soc-net
+
+  misp-modules:
+    image: ghcr.io/misp/misp-docker/misp-modules:latest
+    container_name: soc-misp-modules
+    restart: unless-stopped
+    depends_on:
+      - misp-redis
+    environment:
+      REDIS_BACKEND: misp-redis
+    networks:
+      - soc-net
+
+  misp-db:
+    image: mariadb:10.11
+    container_name: soc-misp-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MISP_DB_ROOT_PASSWORD:-misp_root_password}
+      MYSQL_DATABASE: misp
+      MYSQL_USER: misp
+      MYSQL_PASSWORD: ${MISP_DB_PASSWORD:-misp_strong_password}
+    command: --innodb-buffer-pool-size=512M --innodb-log-file-size=128M --max_allowed_packet=256M
+    volumes:
+      - misp_mysql_data:/var/lib/mysql
+    networks:
+      - soc-net
+
+  misp-redis:
+    image: redis:7-alpine
+    container_name: soc-misp-redis
+    restart: unless-stopped
+    networks:
+      - soc-net
+
+volumes:
+  elasticsearch_data:
+  wazuh_logs:
+  suricata_logs:
+  thehive_data:
+  cortex_jobs:
+  misp_mysql_data:
+
+networks:
+  soc-net:
+    driver: bridge

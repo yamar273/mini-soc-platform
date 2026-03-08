@@ -1,0 +1,9 @@
+# Mini-SOC custom rules
+# Generates a high confidence test alert on known test domains.
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"Mini-SOC Test - Suspicious test domain"; content:"testmyids"; http_host; classtype:trojan-activity; sid:1000001; rev:1;)
+
+# Detect outbound telnet traffic.
+alert tcp $HOME_NET any -> $EXTERNAL_NET 23 (msg:"Mini-SOC Policy - Telnet outbound detected"; flow:to_server; classtype:policy-violation; sid:1000002; rev:1;)
+
+# Detect traffic to metadata IP often abused in cloud credential theft.
+alert ip $HOME_NET any -> 169.254.169.254 any (msg:"Mini-SOC Cloud Metadata Access"; classtype:attempted-recon; sid:1000003; rev:1;)
