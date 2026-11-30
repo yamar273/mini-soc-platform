@@ -1,0 +1,33 @@
+name: Lab validation
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate shell scripts
+        run: bash -n install.sh && for f in scripts/*.sh; do bash -n "$f" || exit 1; done
+      - name: Validate Python syntax
+        run: python3 -m py_compile wazuh/integrations/custom-thehive wazuh/integrations/misp-enrich
+      - name: Validate JSON
+        run: python3 -m json.tool dashboards/kibana-security-dashboard.json >/dev/null
+      - name: Validate Compose
+        env:
+          MISP_DB_PASSWORD: ci-placeholder-only
+          MISP_DB_ROOT_PASSWORD: ci-root-placeholder-only
+        run: docker compose config --quiet
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.3 git /repo --redact --no-banner
