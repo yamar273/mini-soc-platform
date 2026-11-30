@@ -1,5 +1,7 @@
 # Mini-SOC Platform
 
+> Experimental isolated lab only. Not production-ready. Elasticsearch authentication is disabled, Cortex has access to the Docker socket, and Wazuh enrollment lacks a password. Do not expose this stack to untrusted networks. Use a dedicated lab VM.
+
 Mini-SOC Platform is a Docker-based SOC stack for Ubuntu Server 22.04+ that integrates:
 
 - **Wazuh** for SIEM and correlation
@@ -47,35 +49,35 @@ mini-soc-platform/
 +-- .env.example
 +-- README.md
 +-- wazuh/
-¦   +-- wazuh-manager.conf
-¦   +-- agent.conf
-¦   +-- decoders/local_decoder.xml
-¦   +-- rules/local_rules.xml
-¦   +-- integrations/
-¦       +-- custom-thehive
-¦       +-- misp-enrich
+Â¦   +-- wazuh-manager.conf
+Â¦   +-- agent.conf
+Â¦   +-- decoders/local_decoder.xml
+Â¦   +-- rules/local_rules.xml
+Â¦   +-- integrations/
+Â¦       +-- custom-thehive
+Â¦       +-- misp-enrich
 +-- suricata/
-¦   +-- suricata.yaml
-¦   +-- rules/local.rules
+Â¦   +-- suricata.yaml
+Â¦   +-- rules/local.rules
 +-- elk/
-¦   +-- elasticsearch.yml
-¦   +-- logstash.conf
-¦   +-- kibana.yml
+Â¦   +-- elasticsearch.yml
+Â¦   +-- logstash.conf
+Â¦   +-- kibana.yml
 +-- thehive/
-¦   +-- application.conf
+Â¦   +-- application.conf
 +-- cortex/
-¦   +-- application.conf
+Â¦   +-- application.conf
 +-- misp/
-¦   +-- config.php
+Â¦   +-- config.php
 +-- scripts/
-¦   +-- install.sh
-¦   +-- setup-wazuh.sh
-¦   +-- setup-suricata.sh
-¦   +-- setup-elk.sh
-¦   +-- setup-thehive.sh
-¦   +-- setup-misp.sh
+Â¦   +-- install.sh
+Â¦   +-- setup-wazuh.sh
+Â¦   +-- setup-suricata.sh
+Â¦   +-- setup-elk.sh
+Â¦   +-- setup-thehive.sh
+Â¦   +-- setup-misp.sh
 +-- dashboards/
-¦   +-- kibana-security-dashboard.json
+Â¦   +-- kibana-security-dashboard.json
 +-- systemd/
     +-- mini-soc-platform.service
 ```
@@ -96,7 +98,7 @@ chmod +x install.sh scripts/*.sh
 ./install.sh
 ```
 
-This script installs Docker (if needed), starts the stack, and runs post-setup scripts.
+This script installs Docker if needed. On first run it creates `.env` and stops. Set unique database passwords and review all configuration placeholders before rerunning. Management ports bind to localhost by default. Remote Wazuh agents require an explicitly configured trusted bind address and firewall restrictions.
 
 ## Deploy Option B (Manual)
 
@@ -116,12 +118,12 @@ bash scripts/setup-misp.sh
 
 ## Service Endpoints
 
-- Kibana: `http://<server-ip>:5601`
-- Elasticsearch API: `http://<server-ip>:9200`
-- Wazuh API: `https://<server-ip>:55000`
-- TheHive: `http://<server-ip>:9000`
-- Cortex: `http://<server-ip>:9001`
-- MISP: `http://<server-ip>:8080`
+- Kibana: `http://localhost:5601`
+- Elasticsearch API: `http://localhost:9200`
+- Wazuh API: `https://localhost:55000`
+- TheHive: `http://localhost:9000`
+- Cortex: `http://localhost:9001`
+- MISP: `http://localhost:8080`
 
 ## Required Post-Deployment Key Wiring
 
@@ -186,6 +188,11 @@ sudo systemctl enable --now mini-soc-platform.service
 ```
 
 ## Security Hardening Checklist
+
+- Enable authenticated Wazuh enrollment before allowing remote agents.
+- Isolate Cortex and its Docker socket access in a dedicated lab VM.
+- Enable Elasticsearch authentication and TLS before any non-lab deployment.
+- Never commit edited configuration files containing real keys.
 
 - Replace all placeholder secrets/API keys.
 - Restrict exposed ports with firewall rules.
