@@ -1,6 +1,6 @@
 # Mini-SOC Platform
 
-> Experimental isolated lab only. Not production-ready. Elasticsearch authentication is disabled, Cortex has access to the Docker socket, and Wazuh enrollment lacks a password. Do not expose this stack to untrusted networks. Use a dedicated lab VM.
+> Experimental isolated lab only. Not production-ready. Elasticsearch authentication is disabled, Cortex has access to the Docker socket, and Wazuh enrollment requires a locally provisioned password. Do not expose this stack to untrusted networks. Use a dedicated lab VM.
 
 Mini-SOC Platform is a Docker-based SOC stack for Ubuntu Server 22.04+ that integrates:
 
@@ -189,7 +189,7 @@ sudo systemctl enable --now mini-soc-platform.service
 
 ## Security Hardening Checklist
 
-- Enable authenticated Wazuh enrollment before allowing remote agents.
+- Provision a unique Wazuh enrollment password in `/var/ossec/etc/authd.pass` before allowing remote agents.
 - Isolate Cortex and its Docker socket access in a dedicated lab VM.
 - Enable Elasticsearch authentication and TLS before any non-lab deployment.
 - Never commit edited configuration files containing real keys.
@@ -204,3 +204,9 @@ sudo systemctl enable --now mini-soc-platform.service
 
 - The stack is designed for lab and mini-SOC environments.
 - Tune JVM heap and Suricata capture mode for production workloads.
+
+## License
+
+Original project code is licensed under MIT (see [LICENSE](LICENSE)). Third-party components retain their own licenses.
+
+See [deployment security](docs/deployment-security.md) before starting the lab.
