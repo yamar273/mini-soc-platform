@@ -27,8 +27,12 @@ $SUDO systemctl enable --now docker
 
 if [[ ! -f .env && -f .env.example ]]; then
   cp .env.example .env
-  echo "[INFO] Created .env from .env.example. Update API keys and secrets."
+  chmod 600 .env
+  echo "[INFO] Created .env. Set unique database passwords and review configuration, then rerun."
+  exit 1
 fi
+
+docker compose config --quiet
 
 echo "[INFO] Pulling images..."
 docker compose pull
@@ -37,15 +41,15 @@ echo "[INFO] Starting Mini-SOC stack..."
 docker compose up -d
 
 echo "[INFO] Running post-deployment setup scripts..."
-bash "$ROOT_DIR/scripts/setup-wazuh.sh" || true
-bash "$ROOT_DIR/scripts/setup-suricata.sh" || true
-bash "$ROOT_DIR/scripts/setup-elk.sh" || true
-bash "$ROOT_DIR/scripts/setup-thehive.sh" || true
-bash "$ROOT_DIR/scripts/setup-misp.sh" || true
+bash "$ROOT_DIR/scripts/setup-wazuh.sh"
+bash "$ROOT_DIR/scripts/setup-suricata.sh"
+bash "$ROOT_DIR/scripts/setup-elk.sh"
+bash "$ROOT_DIR/scripts/setup-thehive.sh"
+bash "$ROOT_DIR/scripts/setup-misp.sh"
 
 echo "[DONE] Mini-SOC platform deployed."
-echo "- Kibana: http://<server-ip>:5601"
-echo "- TheHive: http://<server-ip>:9000"
-echo "- Cortex: http://<server-ip>:9001"
-echo "- MISP: http://<server-ip>:8080"
-echo "- Wazuh API: https://<server-ip>:55000"
+echo "- Kibana: http://localhost:5601"
+echo "- TheHive: http://localhost:9000"
+echo "- Cortex: http://localhost:9001"
+echo "- MISP: http://localhost:8080"
+echo "- Wazuh API: https://localhost:55000"
